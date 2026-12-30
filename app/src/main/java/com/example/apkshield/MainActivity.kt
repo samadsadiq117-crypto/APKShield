@@ -1,7 +1,6 @@
 package com.example.apkshield
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -56,7 +55,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,8 +95,7 @@ private enum class AppSubScreen {
     OVERVIEW,
     PERMISSIONS,
     CODE_BEHAVIOR,
-    SAFETY_DETAILS,
-    BENCHMARK
+    SAFETY_DETAILS
 }
 
 private const val PREFS_NAME = "apkshield_prefs"
@@ -352,14 +349,6 @@ fun ApkShieldApp(
             }
 
             when {
-                subScreen == AppSubScreen.BENCHMARK -> {
-                    BenchmarkScreen(
-                        language = language,
-                        strings = strings,
-                        onBack = { subScreen = AppSubScreen.OVERVIEW }
-                    )
-                }
-
                 summary == null -> {
                     val errorText = when (scanError) {
                         ScanError.READ_FILE -> strings.errorReadFile
@@ -370,8 +359,7 @@ fun ApkShieldApp(
                         strings = strings,
                         isBusy = busy,
                         error = errorText,
-                        onPickApk = onPickApk,
-                        onOpenBenchmark = { subScreen = AppSubScreen.BENCHMARK }
+                        onPickApk = onPickApk
                     )
                 }
 
@@ -423,8 +411,7 @@ fun ApkShieldApp(
                         onShareReport = { onShareReport(summary!!) },
                         onOpenPermissions = { subScreen = AppSubScreen.PERMISSIONS },
                         onOpenCodeBehavior = { subScreen = AppSubScreen.CODE_BEHAVIOR },
-                        onOpenSafetyDetails = { subScreen = AppSubScreen.SAFETY_DETAILS },
-                        onOpenBenchmark = { subScreen = AppSubScreen.BENCHMARK }
+                        onOpenSafetyDetails = { subScreen = AppSubScreen.SAFETY_DETAILS }
                     )
                 }
             }
@@ -621,8 +608,7 @@ fun EmptyStateView(
     strings: AppUiStrings,
     isBusy: Boolean,
     error: String?,
-    onPickApk: () -> Unit,
-    onOpenBenchmark: () -> Unit
+    onPickApk: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -703,18 +689,6 @@ fun EmptyStateView(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-
-        TextButton(
-            onClick = onOpenBenchmark,
-            enabled = !isBusy
-        ) {
-            Text(
-                text = strings.benchmarkHomeButton,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
         if (error != null) {
             Spacer(Modifier.height(12.dp))
             Card(
@@ -741,7 +715,7 @@ fun EmptyStateView(
  * 1. Simple App Header (Icon + Name + App Type + Scan Another)
  * 2. Risk Level & 0–100 Score + Quick Summary Counts + Plain Diagnosis Summary
  * 3. What You Should Do (Sorted Actionable Recommendations + Download Full PDF Report + Share)
- * 4. "See More Details" Menu (4 clean tappable rows -> 2nd click)
+ * 4. "See More Details" Menu (3 clean tappable rows -> 2nd click)
  */
 @Composable
 private fun ScanOverviewScreen(
@@ -757,8 +731,7 @@ private fun ScanOverviewScreen(
     onShareReport: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenCodeBehavior: () -> Unit,
-    onOpenSafetyDetails: () -> Unit,
-    onOpenBenchmark: () -> Unit
+    onOpenSafetyDetails: () -> Unit
 ) {
     val unnecessaryCount = summary.permissions.count { it.level == PermLevel.CONTEXTUALLY_UNNECESSARY }
     val highRiskCount = summary.permissions.count { it.level == PermLevel.HIGH_RISK }
@@ -857,17 +830,6 @@ private fun ScanOverviewScreen(
                 badgeText = "${summary.riskScore}${strings.scoreOutOf}",
                 highlightBadge = summary.warnings.isNotEmpty(),
                 onClick = onOpenSafetyDetails
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-
-        item {
-            DetailMenuCard(
-                title = strings.menuBenchmarkTitle,
-                subtitle = strings.menuBenchmarkSubtitle,
-                badgeText = "20",
-                highlightBadge = false,
-                onClick = onOpenBenchmark
             )
             Spacer(Modifier.height(24.dp))
         }
@@ -2489,482 +2451,5 @@ fun StatItem(label: String, value: String, highlight: Boolean = false) {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-/**
- * 2ND CLICK SCREEN: Benchmark Accuracy Validation
- * Plain-English accuracy overview first; 3rd click opens Confusion Matrix, Precision/Recall/F1, Live APK Test, and Samples.
- */
-@Composable
-private fun BenchmarkScreen(
-    language: AppLanguage,
-    strings: AppUiStrings,
-    onBack: () -> Unit
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var report by remember { mutableStateOf<BenchmarkReport?>(null) }
-    var showTechnicalMetrics by remember { mutableStateOf(false) }
-    var benignUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var maliciousUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
-    var runningRealApks by remember { mutableStateOf(false) }
-    val shieldColors = LocalShieldColors.current
-
-    val benignPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) benignUris = uris
-    }
-
-    val maliciousPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) maliciousUris = uris
-    }
-
-    val apkMimeTypes = arrayOf(
-        "application/vnd.android.package-archive",
-        "application/octet-stream",
-        "*/*"
-    )
-
-    LaunchedEffect(Unit) {
-        report = withContext(Dispatchers.Default) {
-            BenchmarkValidator.runDefaultBenchmark()
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        SubScreenBackBar(
-            title = strings.benchmarkTitle,
-            backLabel = strings.backButton,
-            onBack = onBack
-        )
-
-        val currentReport = report
-        if (currentReport == null || runningRealApks) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = if (runningRealApks) strings.realApkRunningText else strings.benchmarkRunning,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        } else {
-            val totalCorrect = currentReport.truePositives + currentReport.trueNegatives
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp)
-            ) {
-                item {
-                    Spacer(Modifier.height(12.dp))
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = shieldColors.safeBg),
-                        border = BorderStroke(1.dp, shieldColors.safeFg.copy(alpha = 0.25f))
-                    ) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Text(
-                                text = strings.benchmarkPlainIntro,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                lineHeight = 20.sp
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = strings.benchmarkCorrectLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = shieldColors.safeFg,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "$totalCorrect / ${currentReport.totalSamples}",
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = shieldColors.safeFg
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = shieldColors.scoreCircleBg,
-                                    border = BorderStroke(2.dp, shieldColors.safeFg)
-                                ) {
-                                    Text(
-                                        text = BenchmarkValidator.formatPercent(currentReport.accuracy),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = shieldColors.safeFg,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.height(12.dp))
-                            HorizontalDivider(color = shieldColors.safeFg.copy(alpha = 0.2f))
-                            Spacer(Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = strings.benchmarkSafePassedLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${currentReport.trueNegatives} / ${currentReport.benignCount}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = shieldColors.safeFg
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = strings.benchmarkHarmfulCaughtLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${currentReport.truePositives} / ${currentReport.maliciousCount}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = shieldColors.safeFg
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 3RD CLICK: Expand Technical Metrics + Live Real APK Runner + Dataset List
-                item {
-                    Spacer(Modifier.height(14.dp))
-                    OutlinedButton(
-                        onClick = { showTechnicalMetrics = !showTechnicalMetrics },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (showTechnicalMetrics) strings.hideTechnicalMetrics else strings.showTechnicalMetrics,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                if (showTechnicalMetrics) {
-                    item {
-                        Spacer(Modifier.height(12.dp))
-                        BenchmarkTechnicalMetricsCard(report = currentReport, strings = strings)
-                    }
-
-                    item {
-                        Spacer(Modifier.height(12.dp))
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, shieldColors.cardBorder)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = strings.realApkBenchmarkTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = strings.realApkBenchmarkHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    lineHeight = 18.sp
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { benignPicker.launch(apkMimeTypes) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = "${strings.pickBenignApksButton} (${benignUris.size})",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { maliciousPicker.launch(apkMimeTypes) },
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = "${strings.pickMaliciousApksButton} (${maliciousUris.size})",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            scope.launch {
-                                                runningRealApks = true
-                                                val liveReport = withContext(Dispatchers.IO) {
-                                                    val inputs = mutableListOf<RealApkSampleInput>()
-                                                    benignUris.forEachIndexed { idx, uri ->
-                                                        runCatching {
-                                                            val file = ApkLoader.copyToCache(context, uri)
-                                                            PermissionAnalyzer.analyze(context, file.absolutePath)?.let { parsed ->
-                                                                inputs.add(
-                                                                    RealApkSampleInput(
-                                                                        name = uri.lastPathSegment ?: "Benign-${idx + 1}.apk",
-                                                                        groundTruth = GroundTruthLabel.BENIGN,
-                                                                        summary = parsed
-                                                                    )
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    maliciousUris.forEachIndexed { idx, uri ->
-                                                        runCatching {
-                                                            val file = ApkLoader.copyToCache(context, uri)
-                                                            PermissionAnalyzer.analyze(context, file.absolutePath)?.let { parsed ->
-                                                                inputs.add(
-                                                                    RealApkSampleInput(
-                                                                        name = uri.lastPathSegment ?: "Malicious-${idx + 1}.apk",
-                                                                        groundTruth = GroundTruthLabel.MALICIOUS,
-                                                                        summary = parsed
-                                                                    )
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    if (inputs.isNotEmpty()) {
-                                                        BenchmarkValidator.evaluateRealApks(inputs)
-                                                    } else {
-                                                        BenchmarkValidator.runDefaultBenchmark()
-                                                    }
-                                                }
-                                                report = liveReport
-                                                runningRealApks = false
-                                            }
-                                        },
-                                        enabled = benignUris.isNotEmpty() || maliciousUris.isNotEmpty(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = strings.runRealApkBenchmarkButton,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            benignUris = emptyList()
-                                            maliciousUris = emptyList()
-                                            scope.launch {
-                                                report = withContext(Dispatchers.Default) {
-                                                    BenchmarkValidator.runDefaultBenchmark()
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        Text(strings.clearRealApksButton, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = strings.benchmarkSamplesTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-
-                    items(currentReport.results) { sample ->
-                        BenchmarkSampleCard(
-                            sample = sample,
-                            language = language,
-                            strings = strings
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-
-                item {
-                    Spacer(Modifier.height(24.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BenchmarkTechnicalMetricsCard(
-    report: BenchmarkReport,
-    strings: AppUiStrings
-) {
-    val shieldColors = LocalShieldColors.current
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, shieldColors.cardBorder)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = strings.benchmarkMetricsTitle,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                StatItem(strings.benchmarkAccuracyLabel, BenchmarkValidator.formatPercent(report.accuracy))
-                StatItem(strings.benchmarkPrecisionLabel, BenchmarkValidator.formatPercent(report.precision))
-                StatItem(strings.benchmarkRecallLabel, BenchmarkValidator.formatPercent(report.recall))
-                StatItem(strings.benchmarkF1Label, BenchmarkValidator.formatPercent(report.f1Score))
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = shieldColors.cardBorder
-            )
-
-            Text(
-                text = strings.benchmarkConfusionTitle,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(6.dp))
-            TechKeyValueRow("True Positive (TP)", report.truePositives.toString())
-            TechKeyValueRow("True Negative (TN)", report.trueNegatives.toString())
-            TechKeyValueRow("False Positive (FP)", report.falsePositives.toString())
-            TechKeyValueRow("False Negative (FN)", report.falseNegatives.toString())
-
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 12.dp),
-                color = shieldColors.cardBorder
-            )
-
-            Text(
-                text = strings.benchmarkAvgScoresTitle,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(6.dp))
-            TechKeyValueRow(
-                strings.benchmarkActualSafe,
-                "${BenchmarkValidator.formatScore(report.avgBenignScore)} / 100"
-            )
-            TechKeyValueRow(
-                strings.benchmarkActualHarmful,
-                "${BenchmarkValidator.formatScore(report.avgMaliciousScore)} / 100"
-            )
-        }
-    }
-}
-
-@Composable
-private fun BenchmarkSampleCard(
-    sample: BenchmarkSampleResult,
-    language: AppLanguage,
-    strings: AppUiStrings
-) {
-    val shieldColors = LocalShieldColors.current
-    val isBenign = sample.groundTruth == GroundTruthLabel.BENIGN
-    val badgeBg = if (sample.isCorrect) shieldColors.safeBg else shieldColors.criticalBg
-    val badgeFg = if (sample.isCorrect) shieldColors.safeFg else shieldColors.criticalFg
-    val truthLabel = if (isBenign) strings.benchmarkActualSafe else strings.benchmarkActualHarmful
-    val predictedText = if (sample.predictedLabel == GroundTruthLabel.BENIGN) {
-        strings.benchmarkPredictedSafe
-    } else {
-        strings.benchmarkPredictedHarmful
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, shieldColors.cardBorder)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = sample.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(8.dp))
-                Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
-                    Text(
-                        text = "${sample.computedScore}/100",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = sample.description.get(language),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "$truthLabel • $predictedText",
-                style = MaterialTheme.typography.labelSmall,
-                color = badgeFg,
-                fontWeight = FontWeight.Medium
-            )
-        }
     }
 }

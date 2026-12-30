@@ -45,7 +45,6 @@ class ExampleUnitTest {
         assertNotEquals(en.possibleDamageLabel, kn.possibleDamageLabel)
         assertNotEquals(en.codeWarningsTitle, kn.codeWarningsTitle)
         assertNotEquals(en.recommendationsTitle, kn.recommendationsTitle)
-        assertNotEquals(en.benchmarkTitle, kn.benchmarkTitle)
         assertNotEquals(en.menuCodeBehaviorTitle, kn.menuCodeBehaviorTitle)
         assertNotEquals(en.badgeUnnecessary, kn.badgeUnnecessary)
         assertNotEquals(en.tapCardOpenTechPrompt, kn.tapCardOpenTechPrompt)
@@ -281,23 +280,6 @@ class ExampleUnitTest {
         )
         assertTrue(maliciousResult.diagnosis.summaryText.en.isNotBlank())
         assertTrue(maliciousResult.diagnosis.summaryText.kn.isNotBlank())
-    }
-
-    @Test
-    fun benchmarkValidatorMeetsHighAccuracyOnLabelledDataset() {
-        val report = BenchmarkValidator.runDefaultBenchmark()
-
-        assertEquals(20, report.totalSamples)
-        assertEquals(10, report.benignCount)
-        assertEquals(10, report.maliciousCount)
-        assertTrue("Expected accuracy >= 90%, got ${report.accuracy}", report.accuracy >= 0.90)
-        assertTrue("Expected precision >= 90%, got ${report.precision}", report.precision >= 0.90)
-        assertTrue("Expected recall >= 90%, got ${report.recall}", report.recall >= 0.90)
-        assertTrue("Expected F1 >= 90%, got ${report.f1Score}", report.f1Score >= 0.90)
-        assertTrue(
-            "Malicious average (${report.avgMaliciousScore}) must exceed benign (${report.avgBenignScore})",
-            report.avgMaliciousScore > report.avgBenignScore
-        )
     }
 
     @Test
